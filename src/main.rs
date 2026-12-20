@@ -231,6 +231,22 @@ fn safe_meta(s: &str, max: usize) -> String {
     s.chars().filter(|c| !c.is_control()).take(max).collect::<String>()
 }
 
+fn parse_retry_after_secs(message: &str) -> Option<u64> {
+    let lower = message.to_ascii_lowercase();
+    let idx = lower.find("retry in ")?;
+    let rest = &lower[idx + 9..];
+    let num_str: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    let val = num_str.parse::<f64>().ok()?;
+    if val.is_finite() && val > 0.0 {
+        Some((val.ceil() as u64).clamp(2, 120))
+    } else {
+        None
+    }
+}
+
 fn classify_gemini_error(status: u16, message: &str) -> (&'static str, bool, u64) {
     let lower = message.to_ascii_lowercase();
     if status == 401 || status == 403 || lower.contains("api key") || lower.contains("permission") {
@@ -240,13 +256,18 @@ fn classify_gemini_error(status: u16, message: &str) -> (&'static str, bool, u64
         return ("MODEL_UNAVAILABLE", false, 0);
     }
     if status == 429 {
+        if lower.contains("per minute") || lower.contains("rpm") || lower.contains("retry in") {
+            let secs = parse_retry_after_secs(message).unwrap_or(60);
+            return ("UPSTREAM_RATE_LIMIT", true, secs);
+        }
         if lower.contains("per day") || lower.contains("daily") || lower.contains("billing") {
             return ("QUOTA_EXHAUSTED", false, 0);
         }
-        return ("UPSTREAM_RATE_LIMIT", true, 5);
+        let secs = parse_retry_after_secs(message).unwrap_or(30);
+        return ("UPSTREAM_RATE_LIMIT", true, secs);
     }
     if status >= 500 {
-        return ("UPSTREAM_SERVER_ERROR", true, 3);
+        return ("UPSTREAM_SERVER_ERROR", true, 4);
     }
     ("UPSTREAM_BAD_REQUEST", false, 0)
 }
@@ -525,7 +546,7 @@ fn analyze(
 
             // If this key hit 429 and we have another key in the pool, cool down and fail over immediately
             if code == 429 {
-                key_pool.mark_cooldown(key_idx, KEY_COOLDOWN_SECS);
+                key_pool.mark_cooldown(key_idx, retry_after.max(KEY_COOLDOWN_SECS));
                 if tried_keys.len() < max_key_tries {
                     last_err_resp = Some((code, err_code, retryable, retry_after, message.to_string()));
                     continue;
@@ -777,7 +798,11 @@ mod tests {
         );
         assert_eq!(
             classify_gemini_error(429, "Resource has been exhausted (e.g. check quota)."),
-            ("UPSTREAM_RATE_LIMIT", true, 5)
+            ("UPSTREAM_RATE_LIMIT", true, 30)
+        );
+        assert_eq!(
+            classify_gemini_error(429, "Quota exceeded per minute. Please retry in 57.034677087s."),
+            ("UPSTREAM_RATE_LIMIT", true, 58)
         );
         assert_eq!(
             classify_gemini_error(403, "API key not valid"),

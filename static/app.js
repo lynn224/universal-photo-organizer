@@ -125,7 +125,9 @@ async function waitForCooldown() {
   while (!cancelRequested && !quotaExhausted) {
     const remaining = upstreamCooldownUntil - Date.now();
     if (remaining <= 0) return;
-    await sleep(Math.min(remaining, 500));
+    const secs = Math.ceil(remaining / 1000);
+    $("ai-message").textContent = `Limit per menit Gemini tercapai. Melanjutkan otomatis dalam ${secs} detik…`;
+    await sleep(Math.min(remaining, 1000));
   }
 }
 
@@ -199,7 +201,7 @@ async function importZip(file) {
 
 async function fetchAnalysisFromApi(p) {
   let attempt = 0;
-  while (attempt < 3) {
+  while (attempt < 5) {
     if (cancelRequested) throw Error('Dibatalkan');
     if (quotaExhausted) throw Error('Kuota API Gemini habis / tidak tersedia');
     await waitForCooldown();
@@ -227,7 +229,7 @@ async function fetchAnalysisFromApi(p) {
         d = await r.json();
       } catch (_) {}
 
-      if (r.ok && d.ok && d.result) {
+      if (r.ok && d.ok && d.result) { upstreamCooldownUntil = Math.max(upstreamCooldownUntil, Date.now() + 1800 + Math.floor(Math.random() * 1700));
         return d.result;
       }
 
@@ -242,11 +244,11 @@ async function fetchAnalysisFromApi(p) {
 
       const isRetryable =
         d.retryable !== false && (r.status === 429 || r.status >= 500);
-      if (isRetryable && attempt < 3) {
+      if (isRetryable && attempt < 5) {
         const ra = Number(r.headers.get('Retry-After')) || Number(d.retry_after_seconds) || 0;
         const base = ra > 0 ? ra * 1000 : 1500 * 2 ** (attempt - 1);
         const jitter = Math.floor(Math.random() * 650);
-        const waitMs = Math.min(20000, base + jitter);
+        const waitMs = Math.min(125000, base + jitter);
         // Share cooldown across all workers on upstream Gemini rate limit
         if (errCode === 'UPSTREAM_RATE_LIMIT' || r.status === 429) {
           upstreamCooldownUntil = Math.max(upstreamCooldownUntil, Date.now() + waitMs);
@@ -273,7 +275,7 @@ function applyResult(p, r) {
   p.state_confidence = Number(r.state_confidence) || 0;
   p.confidence = Math.min(p.code_confidence, p.state_confidence);
   p.reason = r.reason || '';
-  p.status_source = 'gemini';
+  p.status_source = r.status_source === 'manual' ? 'manual' : 'gemini';
   if (!p.code || p.status === 'REVIEW' || p.confidence < 0.7) p.status = 'REVIEW';
 }
 
@@ -496,12 +498,27 @@ function renderRows() {
     const save = document.createElement('button');
     save.className = 'button quiet save-card';
     save.textContent = 'Simpan koreksi';
-    save.onclick = () => {
+    save.onclick = async () => {
       p.code =
         p.mode === 'FAT' ? normalizeFat(code.value) : normalizePole(code.value, code.value, false, '');
       p.status = state.value;
       p.status_source = 'manual';
       p.reason = 'Dikoreksi manual';
+      p.code_confidence = 1;
+      p.state_confidence = 1;
+      p.confidence = 1;
+      const savedEntry = {
+        id: p.id,
+        code: p.code,
+        state: p.status,
+        is_ext: p.code.startsWith('EXT_'),
+        pole_type: p.code.startsWith('EXT_') ? 'EXT' : (p.mode === 'POLE' ? 'NORMAL' : undefined),
+        code_confidence: 1,
+        state_confidence: 1,
+        reason: 'Dikoreksi manual',
+        status_source: 'manual'
+      };
+      await cachePut(cacheKeyFor(p), savedEntry);
       renderSummary();
     };
     info.append(save);
