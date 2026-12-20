@@ -10,7 +10,7 @@ use tiny_http::{Header, Method, Response, Server, StatusCode};
 const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 const MAX_SESSION_INFLIGHT: usize = 2;
 const PROMPT_VERSION: &str = "upo-render-prompt-2";
-const NORMALIZER_VERSION: &str = "norm-2";
+const NORMALIZER_VERSION: &str = "norm-3";
 const RESULT_SCHEMA_VERSION: &str = "schema-2";
 const KEY_COOLDOWN_SECS: u64 = 60;
 

@@ -8,18 +8,22 @@ function normalizeFat(raw) {
   return m ? 'FAT_' + m[1] : '';
 }
 
-function normalizePole(raw, reason = '', isExtFlag = false, poleType = '') {
-  const all = (String(raw || '') + ' ' + String(reason || '') + ' ' + String(poleType || '')).toUpperCase();
-  const ext =
-    Boolean(isExtFlag) ||
-    String(poleType || '').toUpperCase() === 'EXT' ||
-    /\bEXT(?:ENSION)?\b|^EXT[_ -]|[^A-Z]EXT[_ -]/.test(all);
-  let m = String(raw || '')
-    .toUpperCase()
-    .match(/(?:^|[^A-Z0-9])(?:EXT(?:ENSION)?[_ -]*)?(\d{1,2})\s*M\s*(\d{1,2})(?:$|[^A-Z0-9])/);
+function hasPositiveExt(text) {
+  let s = String(text || "").toUpperCase();
+  s = s.replace(/\b(?:TANPA|TIDAK\s+ADA|TIDAK\s+TERDAPAT|TIDAK\s+TERLIHAT|BUKAN|NON|NO|WITHOUT)(?:\s+[A-Z0-9_-]+){0,3}\s+(?:EXT(?:ENSION)?)(?:\b|_|-)/g, " ");
+  return /\bEXT(?:ENSION)?\b|^EXT[_ -]|[^A-Z]EXT[_ -]/.test(s);
+}
+
+function normalizePole(raw, reason = "", isExtFlag = false, poleType = "") {
+  const rawUpper = String(raw || "").toUpperCase();
+  const typeUpper = String(poleType || "").toUpperCase();
+  const explicitExt = Boolean(isExtFlag) || typeUpper === "EXT" || hasPositiveExt(rawUpper);
+  const ext = explicitExt || hasPositiveExt(reason);
+  const all = (rawUpper + " " + String(reason || "") + " " + typeUpper).toUpperCase();
+  let m = rawUpper.match(/(?:^|[^A-Z0-9])(?:EXT(?:ENSION)?[_ -]*)?(\d{1,2})\s*M\s*(\d{1,2})(?:$|[^A-Z0-9])/);
   if (!m) m = all.match(/\b(\d{1,2})\s*M\s*(\d{1,2})\b/);
-  if (!m) return '';
-  return (ext ? 'EXT_' : '') + m[1] + 'M' + m[2];
+  if (!m) return "";
+  return (ext ? "EXT_" : "") + m[1] + "M" + m[2];
 }
 
 // FAT tests
@@ -39,4 +43,8 @@ assert.equal(normalizePole('7M4', 'Terdapat stiker EXT di tiang', false, 'NORMAL
 assert.equal(normalizePole('7M4', '', true, 'EXT'), 'EXT_7M4');
 assert.equal(normalizePole('EXT_9M4', 'EXT_9M4', false, ''), 'EXT_9M4');
 
-console.log('ALL FRONTEND UNIT TESTS PASSED');
+// Negative/negated EXT reason tests
+assert.equal(normalizePole("9m4", "Label tertulis SBGD-5 9m4 tanpa keterangan EXT.", false, "NORMAL"), "9M4");
+assert.equal(normalizePole("9m4", "Watermark terbaca 9m4 tanpa indikasi ext.", false, ""), "9M4");
+assert.equal(normalizePole("9m4", "Tidak ada tanda EXT pada tiang.", false, "NORMAL"), "9M4");
+console.log("ALL FRONTEND UNIT TESTS PASSED");

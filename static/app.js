@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 
 let PROMPT_VERSION = 'upo-render-prompt-2';
-let NORMALIZER_VERSION = 'norm-2';
+let NORMALIZER_VERSION = 'norm-3';
 let RESULT_SCHEMA_VERSION = 'schema-2';
 let MODEL_ID = 'default';
 let MAX_SESSION_WORKERS = 2;
@@ -85,18 +85,22 @@ function normalizeFat(raw) {
   return m ? 'FAT_' + m[1] : '';
 }
 
-function normalizePole(raw, reason = '', isExtFlag = false, poleType = '') {
-  const all = (String(raw || '') + ' ' + String(reason || '') + ' ' + String(poleType || '')).toUpperCase();
-  const ext =
-    Boolean(isExtFlag) ||
-    String(poleType || '').toUpperCase() === 'EXT' ||
-    /\bEXT(?:ENSION)?\b|^EXT[_ -]|[^A-Z]EXT[_ -]/.test(all);
-  let m = String(raw || '')
-    .toUpperCase()
-    .match(/(?:^|[^A-Z0-9])(?:EXT(?:ENSION)?[_ -]*)?(\d{1,2})\s*M\s*(\d{1,2})(?:$|[^A-Z0-9])/);
+function hasPositiveExt(text) {
+  let s = String(text || "").toUpperCase();
+  s = s.replace(/\b(?:TANPA|TIDAK\s+ADA|TIDAK\s+TERDAPAT|TIDAK\s+TERLIHAT|BUKAN|NON|NO|WITHOUT)(?:\s+[A-Z0-9_-]+){0,3}\s+(?:EXT(?:ENSION)?)(?:\b|_|-)/g, " ");
+  return /\bEXT(?:ENSION)?\b|^EXT[_ -]|[^A-Z]EXT[_ -]/.test(s);
+}
+
+function normalizePole(raw, reason = "", isExtFlag = false, poleType = "") {
+  const rawUpper = String(raw || "").toUpperCase();
+  const typeUpper = String(poleType || "").toUpperCase();
+  const explicitExt = Boolean(isExtFlag) || typeUpper === "EXT" || hasPositiveExt(rawUpper);
+  const ext = explicitExt || hasPositiveExt(reason);
+  const all = (rawUpper + " " + String(reason || "") + " " + typeUpper).toUpperCase();
+  let m = rawUpper.match(/(?:^|[^A-Z0-9])(?:EXT(?:ENSION)?[_ -]*)?(\d{1,2})\s*M\s*(\d{1,2})(?:$|[^A-Z0-9])/);
   if (!m) m = all.match(/\b(\d{1,2})\s*M\s*(\d{1,2})\b/);
-  if (!m) return '';
-  return (ext ? 'EXT_' : '') + m[1] + 'M' + m[2];
+  if (!m) return "";
+  return (ext ? "EXT_" : "") + m[1] + "M" + m[2];
 }
 
 function safeStatus(raw, mode) {
