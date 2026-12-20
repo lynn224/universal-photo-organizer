@@ -1,0 +1,18 @@
+[package]
+name = "universal-photo-organizer-render"
+version = "2.5.1"
+edition = "2021"
+description = "Browser-local photo organizer with stateless Gemini proxy for Render"
+
+[dependencies]
+tiny_http = "0.12"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
